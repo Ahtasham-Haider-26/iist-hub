@@ -1,0 +1,170 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>College Notes &amp; PYQ Portal</title>
+  <meta name="description" content="Free college notes, previous year question papers and syllabus, filtered by branch and semester.">
+  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>📚</text></svg>">
+
+  <!-- Apply the saved theme before the page paints, to avoid a flash -->
+  <script>
+    (function () {
+      var saved = null;
+      try { saved = localStorage.getItem('theme'); } catch (e) {}
+      var dark = saved ? saved === 'dark' : window.matchMedia('(prefers-color-scheme: dark)').matches;
+      document.documentElement.classList.toggle('dark', dark);
+    })();
+  </script>
+
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script>
+    if (window.tailwind) { tailwind.config = { darkMode: 'class' }; }
+  </script>
+
+  <style>
+    html { color-scheme: light; }
+    html.dark { color-scheme: dark; }
+    dialog::backdrop { background: rgba(2, 6, 23, .7); backdrop-filter: blur(3px); }
+    body:has(dialog[open]) { overflow: hidden; }
+    .field {
+      width: 100%; border-radius: .75rem; border: 1px solid #cbd5e1;
+      background: #fff; color: #0f172a; padding: .65rem .8rem; font-size: 1rem;
+    }
+    .dark .field { background: #0f172a; border-color: #334155; color: #f1f5f9; }
+    .field:focus { outline: 2px solid #6366f1; outline-offset: 1px; }
+    @media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
+  </style>
+</head>
+
+<body class="min-h-screen bg-slate-50 text-slate-900 antialiased dark:bg-slate-950 dark:text-slate-100">
+
+  <header class="sticky top-0 z-20 border-b border-slate-200 bg-white/85 backdrop-blur dark:border-slate-800 dark:bg-slate-950/85">
+    <div class="mx-auto flex max-w-6xl items-center justify-between gap-3 px-4 py-3">
+      <div class="flex min-w-0 items-center gap-3">
+        <span class="grid h-10 w-10 shrink-0 place-items-center rounded-xl bg-indigo-600 text-xl" aria-hidden="true">📚</span>
+        <div class="min-w-0">
+          <p class="truncate text-lg font-bold leading-tight">College Notes Hub</p>
+          <p class="truncate text-xs text-slate-500 dark:text-slate-400">Notes · Question Papers · Syllabus</p>
+        </div>
+      </div>
+      <button id="themeToggle" type="button" class="shrink-0 rounded-xl border border-slate-300 px-3 py-2 text-sm font-medium hover:bg-slate-100 dark:border-slate-700 dark:hover:bg-slate-800"></button>
+    </div>
+  </header>
+
+  <main class="mx-auto max-w-6xl px-4 py-8">
+    <section class="mb-8">
+      <h1 class="text-3xl font-extrabold tracking-tight sm:text-4xl">Find your study material</h1>
+      <p class="mt-2 max-w-2xl text-slate-600 dark:text-slate-400">Search by title or subject, or narrow the list by branch, semester and type.</p>
+    </section>
+
+    <section aria-label="Search and filters" class="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm dark:border-slate-800 dark:bg-slate-900">
+      <label for="search" class="sr-only">Search by title or subject</label>
+      <input id="search" type="search" class="field" placeholder="Search title or subject…" autocomplete="off">
+      <div class="mt-3 grid grid-cols-1 gap-3 sm:grid-cols-3">
+        <label class="text-sm font-medium">Branch / Department
+          <select id="branchFilter" class="field mt-1"></select>
+        </label>
+        <label class="text-sm font-medium">Semester
+          <select id="semesterFilter" class="field mt-1"></select>
+        </label>
+        <label class="text-sm font-medium">Type
+          <select id="typeFilter" class="field mt-1"></select>
+        </label>
+      </div>
+      <div class="mt-3 flex items-center justify-between text-sm">
+        <p id="resultCount" class="text-slate-500 dark:text-slate-400" aria-live="polite"></p>
+        <button id="clearFilters" type="button" class="font-semibold text-indigo-600 hover:underline dark:text-indigo-400">Clear filters</button>
+      </div>
+    </section>
+
+    <section id="cards" aria-label="Study material" class="mt-6 grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3"></section>
+
+    <div id="emptyState" class="mt-6 hidden rounded-2xl border border-dashed border-slate-300 p-10 text-center dark:border-slate-700">
+      <p class="text-lg font-semibold">Nothing matches yet</p>
+      <p class="mt-1 text-slate-500 dark:text-slate-400">Try a shorter search word or clear the filters.</p>
+    </div>
+
+    <noscript><p class="mt-6">Please enable JavaScript to see the study material.</p></noscript>
+  </main>
+
+  <footer class="border-t border-slate-200 py-6 text-center text-sm text-slate-500 dark:border-slate-800">
+    <!-- Hidden admin trigger: tap this line 5 times quickly -->
+    <p id="secretTrigger" class="select-none">© <span id="year"></span> College Notes Hub</p>
+  </footer>
+
+  <!-- PDF viewer -->
+  <dialog id="viewerModal" aria-labelledby="viewerTitle" class="m-auto h-[92vh] w-[96vw] max-w-5xl overflow-hidden rounded-2xl bg-white p-0 text-slate-900 shadow-2xl dark:bg-slate-900 dark:text-slate-100">
+    <div class="flex h-full flex-col">
+      <div class="flex items-center gap-2 border-b border-slate-200 p-3 dark:border-slate-800">
+        <h2 id="viewerTitle" class="min-w-0 flex-1 truncate font-semibold"></h2>
+        <a id="viewerOpen" target="_blank" rel="noopener" class="hidden rounded-lg border border-slate-300 px-3 py-2 text-sm font-medium dark:border-slate-700 sm:inline-block">New tab</a>
+        <a id="viewerDownload" target="_blank" rel="noopener" class="rounded-lg bg-indigo-600 px-3 py-2 text-sm font-semibold text-white hover:bg-indigo-700">Download</a>
+        <button type="button" data-close aria-label="Close viewer" class="rounded-lg px-3 py-2 hover:bg-slate-100 dark:hover:bg-slate-800">✕</button>
+      </div>
+      <div id="viewerBody" class="min-h-0 flex-1 bg-slate-100 dark:bg-slate-950"></div>
+    </div>
+  </dialog>
+
+  <!-- Password prompt -->
+  <dialog id="loginModal" aria-labelledby="loginTitle" class="m-auto w-[92vw] max-w-sm rounded-2xl bg-white p-6 text-slate-900 shadow-2xl dark:bg-slate-900 dark:text-slate-100">
+    <form id="loginForm">
+      <h2 id="loginTitle" class="text-lg font-bold">Admin access</h2>
+      <label class="mt-4 block text-sm font-medium">Password
+        <input id="password" type="password" class="field mt-1" autocomplete="off" required>
+      </label>
+      <p id="loginError" class="mt-2 hidden text-sm text-red-600" role="alert">Wrong password.</p>
+      <div class="mt-5 flex justify-end gap-2">
+        <button type="button" data-close class="rounded-lg px-4 py-2 hover:bg-slate-100 dark:hover:bg-slate-800">Cancel</button>
+        <button type="submit" class="rounded-lg bg-indigo-600 px-4 py-2 font-semibold text-white hover:bg-indigo-700">Unlock</button>
+      </div>
+    </form>
+  </dialog>
+
+  <!-- Admin panel -->
+  <dialog id="adminModal" aria-labelledby="adminTitle" class="m-auto max-h-[92vh] w-[96vw] max-w-2xl rounded-2xl bg-white p-5 text-slate-900 shadow-2xl dark:bg-slate-900 dark:text-slate-100">
+    <div class="flex items-center justify-between">
+      <h2 id="adminTitle" class="text-xl font-bold">Add new material</h2>
+      <button type="button" data-close aria-label="Close admin panel" class="rounded-lg px-3 py-2 hover:bg-slate-100 dark:hover:bg-slate-800">✕</button>
+    </div>
+
+    <form id="adminForm" class="mt-4 grid grid-cols-1 gap-3 sm:grid-cols-2">
+      <label class="text-sm font-medium sm:col-span-2">PDF title
+        <input name="title" class="field mt-1" required maxlength="150" placeholder="DBMS Unit 2 – Normalisation">
+      </label>
+      <label class="text-sm font-medium">Subject
+        <input name="subject" class="field mt-1" required maxlength="100" placeholder="Database Management Systems">
+      </label>
+      <label class="text-sm font-medium">Branch / Department
+        <input name="branch" class="field mt-1" required maxlength="60" list="branchList" placeholder="CSE">
+        <datalist id="branchList"></datalist>
+      </label>
+      <label class="text-sm font-medium">Semester
+        <select name="semester" id="adminSemester" class="field mt-1" required></select>
+      </label>
+      <label class="text-sm font-medium">Category
+        <select name="type" id="adminType" class="field mt-1" required></select>
+      </label>
+      <label class="text-sm font-medium sm:col-span-2">Google Drive share link
+        <input name="link" class="field mt-1" required placeholder="https://drive.google.com/file/d/…/view?usp=sharing">
+      </label>
+      <p id="adminMessage" class="text-sm sm:col-span-2" role="status"></p>
+      <div class="flex flex-wrap gap-2 sm:col-span-2">
+        <button type="submit" class="rounded-lg bg-indigo-600 px-4 py-2 font-semibold text-white hover:bg-indigo-700">Add to snippet</button>
+        <button type="button" id="testLink" class="rounded-lg border border-slate-300 px-4 py-2 font-medium dark:border-slate-700">Test link</button>
+      </div>
+    </form>
+
+    <label class="mt-5 block text-sm font-medium">Snippet: paste in app.js, directly below the PASTE NEW ENTRIES line
+      <textarea id="snippet" class="field mt-1 h-48 font-mono !text-xs" readonly></textarea>
+    </label>
+    <div class="mt-3 flex flex-wrap gap-2">
+      <button type="button" id="copySnippet" class="rounded-lg bg-emerald-700 px-4 py-2 font-semibold text-white hover:bg-emerald-800">Copy snippet</button>
+      <button type="button" id="undoLast" class="rounded-lg border border-slate-300 px-4 py-2 font-medium dark:border-slate-700">Remove last</button>
+      <button type="button" id="clearQueue" class="rounded-lg border border-slate-300 px-4 py-2 font-medium text-red-600 dark:border-slate-700">Clear all</button>
+    </div>
+  </dialog>
+
+  <script src="app.js"></script>
+</body>
+</html>
