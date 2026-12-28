@@ -8,14 +8,31 @@
 // so never reuse a real password here.
 const ADMIN_PASSWORD = 'haider@123';
 
-const TYPES = { Notes: 'Notes', PYQ: 'Previous Year Papers', Syllabus: 'Syllabus' };
+const TYPES = { Notes: 'Notes', 'Mid-Sem PYQ': 'Mid-Sem PYQ', 'End-Sem PYQ': 'End-Sem PYQ', Syllabus: 'Syllabus' };
 const SEMESTERS = [1, 2, 3, 4, 5, 6, 7, 8];
+
+// Program pills, in this order. Add 'PhD' here to always show it.
+const PROGRAMS = ['UG', 'PG'];
+const ADMIN_PROGRAMS = ['UG', 'PG', 'PhD'];
+
+// Branches that show even before they have files. Branches used in
+// RESOURCES or bulkFolders are detected automatically.
+const BRANCHES = {
+  UG: ['Aerospace', 'Avionics', 'Dual Degree'],
+  PG: ['Control Systems', 'Thermal and Propulsion', 'VLSI and Microsystems'], // samples
+  PhD: []
+};
+
+const FIRST_EXAM_YEAR = 2015;
 
 /* =========================================================
    2. YOUR DATA
    link: a Google Drive share link, a direct PDF URL, or a path
    such as "pdfs/unit1.pdf". Use "sample" for a dummy PDF.
-   type: "Notes", "PYQ" or "Syllabus".
+   program: "UG", "PG" or "PhD" (treated as "UG" if missing).
+   type: "Notes", "Mid-Sem PYQ", "End-Sem PYQ" or "Syllabus".
+   An old "PYQ" entry shows under both Mid-Sem and End-Sem.
+   year: exam year, e.g. 2025 (optional).
    Delete the sample entries once you add your own.
    ========================================================= */
 
@@ -31,6 +48,14 @@ const RESOURCES = [
   { "title": "Engineering Mathematics I Notes", "subject": "Mathematics", "branch": "Common", "semester": 1, "type": "Notes", "link": "sample" },
   {"title":"Gate Syllabus","subject":"Aerospace","branch":"Common","semester":8,"type":"Syllabus","link":"https://drive.google.com/file/d/1t1Ns5k9tx1ck_HK2TC8xDvasIBuUUYFt/view?usp=drive_link"},
 ];
+
+/* One Drive FOLDER per program + branch + semester.
+   Key format (exact spacing matters): "UG - Avionics - Sem 4"
+   Share each folder as "Anyone with the link: Viewer". */
+const bulkFolders = {
+  // PASTE NEW FOLDERS BELOW THIS LINE
+  // "UG - Avionics - Sem 4": "https://drive.google.com/drive/folders/YOUR_FOLDER_ID",
+};
 
 /* =========================================================
    3. HELPERS
@@ -130,7 +155,36 @@ function fillSelect(select, options, allLabel) {
   if ([...select.options].some((o) => o.value === current)) select.value = current;
 }
 
-const branches = () => [...new Set(RESOURCES.map((r) => r.branch))].sort();
+const programOf = (item) => item.program || 'UG';
+const folderKey = (program, branch, semester) => `${program} - ${branch} - Sem ${semester}`;
+
+const folderParts = () => Object.keys(bulkFolders)
+  .map((key) => key.match(/^(.+?) - (.+) - Sem ([1-8])$/))
+  .filter(Boolean)
+  .map(([, program, branch]) => ({ program, branch }));
+
+const allPrograms = () => [...new Set([
+  ...PROGRAMS, ...RESOURCES.map(programOf), ...folderParts().map((f) => f.program)
+])];
+
+/** Branches for one program, or for every program when program is ''. */
+function branchesFor(program) {
+  const wanted = (p) => !program || p === program;
+  return [...new Set([
+    ...Object.keys(BRANCHES).filter(wanted).flatMap((p) => BRANCHES[p]),
+    ...RESOURCES.filter((r) => wanted(programOf(r))).map((r) => r.branch),
+    ...folderParts().filter((f) => wanted(f.program)).map((f) => f.branch)
+  ])];
+}
+
+/** Returns a clean Drive folder URL, or null if the link is not a folder. */
+function resolveFolder(raw) {
+  let url;
+  try { url = new URL(String(raw || '').trim()); } catch (e) { return null; }
+  const ok = url.protocol === 'https:' && url.hostname === 'drive.google.com' &&
+    /\/folders\/[\w-]{10,}/.test(url.pathname);
+  return ok ? url.href : null;
+}
 
 /* =========================================================
    4. FILTERING AND CARDS
@@ -139,37 +193,89 @@ const branches = () => [...new Set(RESOURCES.map((r) => r.branch))].sort();
 const BADGES = {
   Notes: 'bg-indigo-100 text-indigo-800 dark:bg-indigo-950 dark:text-indigo-300',
   PYQ: 'bg-amber-100 text-amber-800 dark:bg-amber-950 dark:text-amber-300',
+  'Mid-Sem PYQ': 'bg-amber-100 text-amber-800 dark:bg-amber-950 dark:text-amber-300',
+  'End-Sem PYQ': 'bg-rose-100 text-rose-800 dark:bg-rose-950 dark:text-rose-300',
   Syllabus: 'bg-emerald-100 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-300'
 };
 
+const selected = { program: '', branch: '', semester: '', type: '' };
+
+const matchesType = (item, type) =>
+  !type || item.type === type || (item.type === 'PYQ' && type.endsWith('PYQ'));
+
 function getFiltered() {
   const words = $('search').value.toLowerCase().split(/\s+/).filter(Boolean);
-  const branch = $('branchFilter').value;
-  const semester = $('semesterFilter').value;
-  const type = $('typeFilter').value;
+  const { program, branch, semester, type } = selected;
 
   return RESOURCES
     .map((item, index) => ({ item, index }))
     .filter(({ item }) => {
-      const text = `${item.title} ${item.subject}`.toLowerCase();
+      const text = `${item.title} ${item.subject} ${item.year || ''}`.toLowerCase();
       return words.every((w) => text.includes(w)) &&
+        (!program || programOf(item) === program) &&
         (!branch || item.branch === branch) &&
         (!semester || String(item.semester) === semester) &&
-        (!type || item.type === type);
+        matchesType(item, type);
     });
+}
+
+const PILL = 'rounded-full border px-3 py-1.5 text-sm font-medium transition';
+const PILL_ON = 'border-indigo-600 bg-indigo-600 text-white';
+const PILL_OFF = 'border-slate-300 hover:bg-slate-100 dark:border-slate-700 dark:hover:bg-slate-800';
+
+function renderPills() {
+  const same = (list) => list.map((v) => [v, v]);
+  const groups = {
+    program: same(allPrograms()),
+    branch: same(branchesFor(selected.program)),
+    semester: SEMESTERS.map((s) => [String(s), `Sem ${s}`]),
+    type: Object.entries(TYPES)
+  };
+
+  Object.entries(groups).forEach(([group, options]) => {
+    $(`${group}Pills`).innerHTML = [['', 'All'], ...options].map(([value, label]) => {
+      const on = selected[group] === value;
+      return `<button type="button" data-group="${group}" data-value="${escapeHtml(value)}" aria-pressed="${on}" class="${PILL} ${on ? PILL_ON : PILL_OFF}">${escapeHtml(label)}</button>`;
+    }).join('');
+  });
+}
+
+function choose(group, value) {
+  selected[group] = value;
+  if (group === 'program' && !branchesFor(value).includes(selected.branch)) selected.branch = '';
+  renderPills();
+  render();
+  // Pills are redrawn, so put keyboard focus back on the one just chosen.
+  [...$(`${group}Pills`).children].find((b) => b.dataset.value === value)?.focus();
+}
+
+function renderBulkBar() {
+  const { program, branch, semester } = selected;
+  const matches = !branch || !semester ? [] : (program ? [program] : allPrograms())
+    .map((p) => ({ key: folderKey(p, branch, semester) }))
+    .map(({ key }) => ({ key, url: resolveFolder(bulkFolders[key]) }))
+    .filter((m) => m.url);
+
+  $('bulkBar').innerHTML = matches.map(({ key, url }) => `
+    <a href="${escapeHtml(url)}" target="_blank" rel="noopener" class="block rounded-2xl bg-emerald-700 px-5 py-4 text-center text-white shadow-lg hover:bg-emerald-800">
+      <span class="block text-lg font-bold">📁 Download All PYQs / Materials (Drive Folder)</span>
+      <span class="block text-sm text-emerald-100">${escapeHtml(key)} · opens in Google Drive</span>
+    </a>`).join('');
+  $('bulkBar').classList.toggle('hidden', !matches.length);
 }
 
 function render() {
   const results = getFiltered();
+  renderBulkBar();
 
   $('cards').innerHTML = results.map(({ item, index }) => `
     <article class="flex flex-col rounded-2xl border border-slate-200 bg-white p-5 shadow-sm transition duration-200 hover:-translate-y-1 hover:border-indigo-400 hover:shadow-lg dark:border-slate-800 dark:bg-slate-900 dark:hover:border-indigo-500">
       <div class="flex items-center justify-between gap-2">
         <span class="rounded-full px-3 py-1 text-xs font-semibold ${BADGES[item.type] || BADGES.Notes}">${escapeHtml(TYPES[item.type] || item.type)}</span>
-        <span class="text-xs font-medium text-slate-500 dark:text-slate-400">Sem ${escapeHtml(item.semester)}</span>
+        <span class="text-xs font-medium text-slate-500 dark:text-slate-400">Sem ${escapeHtml(item.semester)}${item.year ? ` · ${escapeHtml(item.year)}` : ''}</span>
       </div>
       <h3 class="mt-3 break-words text-lg font-bold leading-snug">${escapeHtml(item.title)}</h3>
-      <p class="mt-1 text-sm text-slate-600 dark:text-slate-400">${escapeHtml(item.subject)} · ${escapeHtml(item.branch)}</p>
+      <p class="mt-1 text-sm text-slate-600 dark:text-slate-400">${escapeHtml(item.subject)} · ${escapeHtml(programOf(item))} · ${escapeHtml(item.branch)}</p>
       <div class="mt-auto flex gap-2 pt-4">
         <button type="button" data-view="${index}" class="flex-1 rounded-xl bg-indigo-600 px-4 py-2 font-semibold text-white hover:bg-indigo-700">View</button>
         <button type="button" data-download="${index}" class="flex-1 rounded-xl border border-slate-300 px-4 py-2 font-semibold hover:bg-slate-100 dark:border-slate-700 dark:hover:bg-slate-800">Download</button>
@@ -253,6 +359,11 @@ let queue = [];
 try { queue = JSON.parse(storage.get(QUEUE_KEY)) || []; } catch (e) { queue = []; }
 if (!Array.isArray(queue)) queue = [];
 
+const FOLDER_QUEUE_KEY = 'adminFolderQueue';
+let folderQueue = [];
+try { folderQueue = JSON.parse(storage.get(FOLDER_QUEUE_KEY)) || []; } catch (e) { folderQueue = []; }
+if (!Array.isArray(folderQueue)) folderQueue = [];
+
 function openAdmin() {
   if (document.querySelector('dialog[open]')) return;
   if (unlocked) return showAdminPanel();
@@ -262,18 +373,40 @@ function openAdmin() {
   $('password').focus();
 }
 
+function updateBranchList() {
+  const fill = (listId, program) => {
+    $(listId).innerHTML = branchesFor(program).map((b) => `<option value="${escapeHtml(b)}"></option>`).join('');
+  };
+  fill('branchList', $('adminProgram').value);
+  fill('folderBranchList', $('folderProgram').value);
+}
+
+function showTab(name) {
+  ['material', 'folder'].forEach((tab) => {
+    const on = tab === name;
+    $(`${tab}Panel`).classList.toggle('hidden', !on);
+    $(`${tab}Tab`).setAttribute('aria-pressed', on);
+    $(`${tab}Tab`).className = `${PILL} ${on ? PILL_ON : PILL_OFF}`;
+  });
+}
+
 function showAdminPanel() {
-  $('branchList').innerHTML = branches().map((b) => `<option value="${escapeHtml(b)}"></option>`).join('');
+  updateBranchList();
   setMessage('');
+  setFolderMessage('');
   updateSnippet();
+  updateFolderSnippet();
+  showTab('material');
   $('adminModal').showModal();
 }
 
-function setMessage(text, isError = false) {
-  const el = $('adminMessage');
+function setMessage(text, isError = false, id = 'adminMessage') {
+  const el = $(id);
   el.textContent = text;
   el.className = `text-sm sm:col-span-2 ${isError ? 'text-red-600' : 'text-emerald-600'}`;
 }
+
+const setFolderMessage = (text, isError = false) => setMessage(text, isError, 'folderMessage');
 
 function updateSnippet() {
   // Every line ends with a comma so it can sit above the existing entries.
@@ -281,11 +414,40 @@ function updateSnippet() {
   storage.set(QUEUE_KEY, JSON.stringify(queue));
 }
 
+function updateFolderSnippet() {
+  $('folderSnippet').value = folderQueue
+    .map(({ key, link }) => `  ${JSON.stringify(key)}: ${JSON.stringify(link)},`).join('\n');
+  storage.set(FOLDER_QUEUE_KEY, JSON.stringify(folderQueue));
+}
+
+function addFolder(event) {
+  event.preventDefault();
+  const form = event.target;
+  const data = Object.fromEntries(new FormData(form));
+  const branch = data.branch.trim();
+  const link = data.link.trim();
+
+  if (!branch) return setFolderMessage('Branch cannot be blank.', true);
+  if (!resolveFolder(link)) {
+    return setFolderMessage('Use a Google Drive FOLDER link (drive.google.com/drive/folders/…).', true);
+  }
+  const key = folderKey(data.program, branch, data.semester);
+  if (Object.prototype.hasOwnProperty.call(bulkFolders, key)) {
+    return setFolderMessage(`"${key}" is already in app.js. Edit that line instead.`, true);
+  }
+
+  folderQueue = folderQueue.filter((f) => f.key !== key).concat({ key, link });
+  updateFolderSnippet();
+  form.elements.link.value = '';
+  setFolderMessage(`Added ${key}.`);
+}
+
 function addEntry(event) {
   event.preventDefault();
   const form = event.target;
   const data = Object.fromEntries(new FormData(form));
   const entry = {
+    program: data.program,
     title: data.title.trim(),
     subject: data.subject.trim(),
     branch: data.branch.trim(),
@@ -293,7 +455,11 @@ function addEntry(event) {
     type: data.type,
     link: data.link.trim()
   };
+  if (data.year) entry.year = Number(data.year);
 
+  if (entry.type.endsWith('PYQ') && !entry.year) {
+    return setMessage('Choose the exam year for a question paper.', true);
+  }
   if (!entry.title || !entry.subject || !entry.branch) {
     return setMessage('Title, subject and branch cannot be blank.', true);
   }
@@ -319,16 +485,16 @@ function testLink() {
   setMessage('Preview opened. Check it in a private window to confirm others can see it.');
 }
 
-async function copySnippet() {
-  const box = $('snippet');
-  if (!box.value) return setMessage('Nothing to copy yet.', true);
+async function copySnippet(boxId = 'snippet', report = setMessage) {
+  const box = $(boxId);
+  if (!box.value) return report('Nothing to copy yet.', true);
   try {
     await navigator.clipboard.writeText(box.value);
-    setMessage('Copied. Paste it into app.js, then upload the file again.');
+    report('Copied. Paste it into app.js, then upload the file again.');
   } catch (e) {
     box.select();
     const ok = document.execCommand('copy');
-    setMessage(ok ? 'Copied.' : 'Press Ctrl+C (or long-press) to copy the selected text.', !ok);
+    report(ok ? 'Copied.' : 'Press Ctrl+C (or long-press) to copy the selected text.', !ok);
   }
 }
 
@@ -346,16 +512,24 @@ function init() {
   const semesterOptions = SEMESTERS.map((s) => [String(s), `Semester ${s}`]);
   const typeOptions = Object.entries(TYPES);
 
-  fillSelect($('branchFilter'), branches().map((b) => [b, b]), 'All branches');
-  fillSelect($('semesterFilter'), semesterOptions, 'All semesters');
-  fillSelect($('typeFilter'), typeOptions, 'All types');
   fillSelect($('adminSemester'), semesterOptions);
   fillSelect($('adminType'), typeOptions);
+  fillSelect($('adminProgram'), ADMIN_PROGRAMS.map((p) => [p, p]));
+  fillSelect($('folderProgram'), ADMIN_PROGRAMS.map((p) => [p, p]));
+  fillSelect($('folderSemester'), semesterOptions);
+  const years = [];
+  for (let y = new Date().getFullYear(); y >= FIRST_EXAM_YEAR; y -= 1) years.push([String(y), String(y)]);
+  fillSelect($('adminYear'), years, 'Not applicable');
 
   $('search').addEventListener('input', render);
-  ['branchFilter', 'semesterFilter', 'typeFilter'].forEach((id) => $(id).addEventListener('change', render));
+  $('explore').addEventListener('click', (event) => {
+    const pill = event.target.closest('button[data-group]');
+    if (pill) choose(pill.dataset.group, pill.dataset.value);
+  });
   $('clearFilters').addEventListener('click', () => {
-    ['search', 'branchFilter', 'semesterFilter', 'typeFilter'].forEach((id) => { $(id).value = ''; });
+    $('search').value = '';
+    Object.keys(selected).forEach((group) => { selected[group] = ''; });
+    renderPills();
     render();
   });
 
@@ -412,7 +586,15 @@ function init() {
 
   $('adminForm').addEventListener('submit', addEntry);
   $('testLink').addEventListener('click', testLink);
-  $('copySnippet').addEventListener('click', copySnippet);
+  $('copySnippet').addEventListener('click', () => copySnippet());
+
+  $('materialTab').addEventListener('click', () => showTab('material'));
+  $('folderTab').addEventListener('click', () => showTab('folder'));
+  $('adminProgram').addEventListener('change', updateBranchList);
+  $('folderProgram').addEventListener('change', updateBranchList);
+  $('folderForm').addEventListener('submit', addFolder);
+  $('copyFolders').addEventListener('click', () => copySnippet('folderSnippet', setFolderMessage));
+  $('undoFolder').addEventListener('click', () => { folderQueue.pop(); updateFolderSnippet(); setFolderMessage('Removed the last folder.'); });
   $('undoLast').addEventListener('click', () => { queue.pop(); updateSnippet(); setMessage('Removed the last entry.'); });
   $('clearQueue').addEventListener('click', () => {
     if (!queue.length || !confirm('Clear all entries in the snippet?')) return;
@@ -423,6 +605,7 @@ function init() {
 
   $('year').textContent = new Date().getFullYear();
   updateThemeButton();
+  renderPills();
   render();
 }
 
