@@ -39,6 +39,8 @@ const CATALOG = {
    addedAt: "YYYY-MM-DD", or "" if unknown */
 const RESOURCES = [
     // PASTE NEW ENTRIES BELOW THIS LINE
+  { program: 'PG', branch: 'Aerodynamics and Flight Mechanics', semester: 1, subject: 'Aerodynamics', title: 'Aerodynamics End-Sem Paper', type: 'End-Sem PYQ', year: '2026', driveLink: 'https://drive.google.com/file/d/1eU3Oppe39aGc-DDBE0y3RObqn3XaX4Jr/view?usp=sharing', addedAt: '2026-12-29' },
+  { program: 'PG', branch: 'Aerodynamics and Flight Mechanics', semester: 1, subject: 'Aerodynamics', title: 'Aerodynamics Mid-Sem Paper', type: 'Mid-Sem PYQ', year: '2026', driveLink: 'https://drive.google.com/file/d/1HVJ1GjW8lbYN0HtqSvoDILWWcLgaz8vO/view?usp=sharing', addedAt: '2026-12-29' },
   { program: 'PG', branch: 'Aerodynamics and Flight Mechanics', semester: 1, subject: 'Flight Dynamics', title: 'Flight Dynamics End-Sem Paper', type: 'End-Sem PYQ', year: '2026', driveLink: 'https://drive.google.com/file/d/1YeGj-ukyiZn-OTcHhx_9ulMq7ozTAu1m/view?usp=sharing', addedAt: '2026-12-29' },
   { program: 'PG', branch: 'Aerodynamics and Flight Mechanics', semester: 1, subject: 'Flight Dynamics', title: 'Flight Dynamics Mid-Sem Paper', type: 'Mid-Sem PYQ', year: '2026', driveLink: 'https://drive.google.com/file/d/1Q-YRpz2905F8EIG4c5lUE7PgtSDFY81f/view?usp=sharing', addedAt: '2026-12-29' },
   { program: 'PG', branch: 'Aerodynamics and Flight Mechanics', semester: 1, subject: 'Compressible Flow', title: 'Compressible Flow Mid-Sem', type: 'Mid-Sem PYQ', year: '2026', driveLink: 'https://drive.google.com/file/d/1Q0sLfOhWklTE8qfYtGjF4cjah0L-2hIS/view?usp=sharing', addedAt: '2026-12-28' },
@@ -92,6 +94,9 @@ const SUBJECTS = {
     aerodynamics: {
       1: ['Compressible Flow'],
       2: ['Flight Dynamics'],
+      3: ['Aerodynamics'],
+      4: ['Space Flight Mechanics'],
+      5: ['Maths'],
       // 2: [],
       // 3: [],
       // 4: []
