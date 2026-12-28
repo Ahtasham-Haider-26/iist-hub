@@ -1,64 +1,41 @@
 'use strict';
 
 /* =========================================================
-   1. SETTINGS
+   1. DATA ACCESS (Phase 2: change only these functions)
    ========================================================= */
 
-// This only hides the admin form. Anyone can read it in the source,
-// so never reuse a real password here.
-const ADMIN_PASSWORD = 'haider@123';
+async function getCatalog() {
+  return CATALOG;
+}
 
-const TYPES = { Notes: 'Notes', 'Mid-Sem PYQ': 'Mid-Sem PYQ', 'End-Sem PYQ': 'End-Sem PYQ', Syllabus: 'Syllabus' };
-const SEMESTERS = [1, 2, 3, 4, 5, 6, 7, 8];
+async function getResources({ program, branch, semester } = {}) {
+  return RESOURCES.filter((r) =>
+    (!program || r.program === program) &&
+    (!branch || r.branch === branch || r.branch === 'Common') &&
+    (!semester || r.semester === semester));
+}
 
-// Program pills, in this order. Add 'PhD' here to always show it.
-const PROGRAMS = ['UG', 'PG'];
-const ADMIN_PROGRAMS = ['UG', 'PG', 'PhD'];
+async function getSubjects(programId, branchId, semester) {
+  const catalog = await getCatalog();
+  const program = catalog[programId];
+  const listed = SUBJECTS[programId]?.[branchId]?.[semester] || [];
+  const items = await getResources({ program: program.code, branch: program.branches[branchId].name, semester });
+  const subjects = new Map();
+  // Subjects that have files but aren't listed are added too, so no upload gets hidden
+  [...listed, ...items.map((r) => r.subject)].forEach((name) => {
+    const slug = slugify(name);
+    if (!subjects.has(slug)) subjects.set(slug, { name, slug, files: 0 });
+  });
+  items.forEach((r) => subjects.get(slugify(r.subject)).files++);
+  return [...subjects.values()];
+}
 
-// Branches that show even before they have files. Branches used in
-// RESOURCES or bulkFolders are detected automatically.
-const BRANCHES = {
-  UG: ['Aerospace', 'Avionics', 'Dual Degree'],
-  PG: ['Control Systems', 'Thermal and Propulsion', 'VLSI and Microsystems'], // samples
-  PhD: []
-};
-
-const FIRST_EXAM_YEAR = 2015;
-
-/* =========================================================
-   2. YOUR DATA
-   link: a Google Drive share link, a direct PDF URL, or a path
-   such as "pdfs/unit1.pdf". Use "sample" for a dummy PDF.
-   program: "UG", "PG" or "PhD" (treated as "UG" if missing).
-   type: "Notes", "Mid-Sem PYQ", "End-Sem PYQ" or "Syllabus".
-   An old "PYQ" entry shows under both Mid-Sem and End-Sem.
-   year: exam year, e.g. 2025 (optional).
-   Delete the sample entries once you add your own.
-   ========================================================= */
-
-const RESOURCES = [
-  // PASTE NEW ENTRIES BELOW THIS LINE
-  { "title": "Data Structures: Trees and Graphs", "subject": "Data Structures", "branch": "CSE", "semester": 3, "type": "Notes", "link": "sample" },
-  { "title": "DBMS End Semester Paper 2025", "subject": "Database Management Systems", "branch": "CSE", "semester": 4, "type": "PYQ", "link": "sample" },
-  { "title": "Operating Systems Syllabus", "subject": "Operating Systems", "branch": "CSE", "semester": 4, "type": "Syllabus", "link": "sample" },
-  { "title": "Digital Electronics Unit 1", "subject": "Digital Electronics", "branch": "ECE", "semester": 3, "type": "Notes", "link": "sample" },
-  { "title": "Signals and Systems Paper 2024", "subject": "Signals and Systems", "branch": "ECE", "semester": 4, "type": "PYQ", "link": "sample" },
-  { "title": "Thermodynamics Formula Notes", "subject": "Thermodynamics", "branch": "ME", "semester": 3, "type": "Notes", "link": "sample" },
-  { "title": "Structural Analysis Paper 2025", "subject": "Structural Analysis", "branch": "CE", "semester": 5, "type": "PYQ", "link": "sample" },
-  { "title": "Engineering Mathematics I Notes", "subject": "Mathematics", "branch": "Common", "semester": 1, "type": "Notes", "link": "sample" },
-  {"title":"Gate Syllabus","subject":"Aerospace","branch":"Common","semester":8,"type":"Syllabus","link":"https://drive.google.com/file/d/1t1Ns5k9tx1ck_HK2TC8xDvasIBuUUYFt/view?usp=drive_link"},
-];
-
-/* One Drive FOLDER per program + branch + semester.
-   Key format (exact spacing matters): "UG - Avionics - Sem 4"
-   Share each folder as "Anyone with the link: Viewer". */
-const bulkFolders = {
-  // PASTE NEW FOLDERS BELOW THIS LINE
-  // "UG - Avionics - Sem 4": "https://drive.google.com/drive/folders/YOUR_FOLDER_ID",
-};
+async function getFolderLink(program, branch, semester) {
+  return BULK_FOLDERS[`${program} - ${branch} - Sem ${semester}`] || null;
+}
 
 /* =========================================================
-   3. HELPERS
+   2. HELPERS
    ========================================================= */
 
 const $ = (id) => document.getElementById(id);
@@ -67,439 +44,298 @@ const escapeHtml = (value) => String(value).replace(/[&<>"']/g, (c) => ({
   '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
 }[c]));
 
-const storage = {
-  get(key) { try { return localStorage.getItem(key); } catch (e) { return null; } },
-  set(key, value) { try { localStorage.setItem(key, value); } catch (e) { /* storage blocked */ } }
+const own = (object, key) => Object.prototype.hasOwnProperty.call(object, key);
+
+const slugify = (text) => String(text).toLowerCase().replace(/&/g, 'and').replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
+
+const CONTRIBUTE_FORM_URL = ''; // your Google Form link goes between the quotes
+
+const ICONS = {
+  ug: '🎓', pg: '🔬', aerospace: '🚀', avionics: '📡', 'dual-degree': '🔗',
+  aerodynamics: '✈️', 'thermal-propulsion': '🔥', 'control-systems': '🎛️', 'ml-computing': '🧠'
 };
 
-/** Builds a tiny one-page PDF so the sample entries work without any hosting. */
-function makeSamplePdf(title) {
-  const clean = title.replace(/[^\x20-\x7E]/g, ' ').replace(/[\\()]/g, '\\$&');
-  const stream = `BT /F1 18 Tf 50 780 Td (${clean}) Tj 0 -30 Td /F1 12 Tf (Sample PDF. Replace this entry with your Google Drive link.) Tj ET`;
-  const objects = [
-    '<< /Type /Catalog /Pages 2 0 R >>',
-    '<< /Type /Pages /Kids [3 0 R] /Count 1 >>',
-    '<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Resources << /Font << /F1 4 0 R >> >> /Contents 5 0 R >>',
-    '<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>',
-    `<< /Length ${stream.length} >>\nstream\n${stream}\nendstream`
-  ];
-  let pdf = '%PDF-1.4\n';
-  const offsets = objects.map((body, i) => {
-    const offset = pdf.length;
-    pdf += `${i + 1} 0 obj\n${body}\nendobj\n`;
-    return offset;
-  });
-  const xrefStart = pdf.length;
-  pdf += `xref\n0 ${objects.length + 1}\n0000000000 65535 f \n`;
-  offsets.forEach((o) => { pdf += `${String(o).padStart(10, '0')} 00000 n \n`; });
-  pdf += `trailer\n<< /Size ${objects.length + 1} /Root 1 0 R >>\nstartxref\n${xrefStart}\n%%EOF`;
-  return URL.createObjectURL(new Blob([pdf], { type: 'application/pdf' }));
+const PREVIEWS = {
+  ug: 'Aerospace • Avionics • Dual Degree',
+  pg: 'Aerodynamics • Thermal • Control • ML'
+};
+
+const countLabel = (n) => `${n} resource${n === 1 ? '' : 's'}`;
+
+const badge = (text) => `<span class="rounded-full border border-indigo-100 bg-indigo-50 px-2.5 py-1 text-xs font-semibold text-indigo-600 dark:border-zinc-700 dark:bg-zinc-800 dark:text-zinc-200">${escapeHtml(text)}</span>`;
+
+const linkCard = (href, title, icon, badges) => `
+  <a href="${href}" class="group block rounded-2xl border border-slate-200/80 bg-white p-5 shadow-sm transition hover:-translate-y-1 hover:border-indigo-500 hover:shadow-lg dark:border-zinc-800 dark:bg-zinc-900 dark:hover:border-zinc-500">
+    <span class="mb-4 grid h-11 w-11 place-items-center rounded-xl bg-indigo-50 text-xl font-bold dark:bg-zinc-800" aria-hidden="true">${escapeHtml(icon)}</span>
+    <span class="block text-lg font-bold">${escapeHtml(title)}</span>
+    <span class="mt-3 flex flex-wrap gap-2">${badges.map(badge).join('')}</span>
+  </a>`;
+
+function fileUrls(link) {
+  if (!/^https:\/\//.test(link)) return null;
+  const match = link.match(/drive\.google\.com\/(?:file\/d\/|open\?id=|uc\?(?:.*&)?id=)([\w-]+)/);
+  if (!match) return { preview: link, download: link };
+  return {
+    preview: `https://drive.google.com/file/d/${match[1]}/preview`,
+    download: `https://drive.google.com/uc?export=download&id=${match[1]}`
+  };
 }
 
-/**
- * Turns a link into { preview, download, open }.
- * Returns null if the link cannot be used.
- */
-function resolveLink(raw, title = 'Sample') {
-  const link = String(raw || '').trim();
-  if (!link) return null;
-
-  if (link === 'sample') {
-    const url = makeSamplePdf(title);
-    return { preview: url, download: url, open: url, isSample: true };
-  }
-
-  let url;
-  try { url = new URL(link, window.location.href); } catch (e) { return null; }
-  const host = url.hostname;
-
-  if (host === 'drive.google.com' || host === 'docs.google.com') {
-    if (url.pathname.includes('/folders/')) return null; // folders cannot be previewed
-
-    const match = url.pathname.match(/\/d\/([\w-]{10,})/);
-    const id = match ? match[1] : url.searchParams.get('id');
-    if (!id || !/^[\w-]{10,}$/.test(id)) return null;
-
-    const key = url.searchParams.get('resourcekey');
-    const extra = key ? `resourcekey=${encodeURIComponent(key)}` : '';
-
-    // Native Google Docs / Slides / Sheets
-    const native = url.pathname.match(/^\/(document|presentation|spreadsheets)\//);
-    if (native) {
-      const base = `https://docs.google.com/${native[1]}/d/${id}`;
-      const download = native[1] === 'presentation' ? `${base}/export/pdf` : `${base}/export?format=pdf`;
-      return { preview: `${base}/preview`, download, open: link };
-    }
-
-    return {
-      preview: `https://drive.google.com/file/d/${id}/preview${extra ? '?' + extra : ''}`,
-      download: `https://drive.google.com/uc?export=download&id=${id}${extra ? '&' + extra : ''}`,
-      open: `https://drive.google.com/file/d/${id}/view${extra ? '?' + extra : ''}`
-    };
-  }
-
-  // Direct PDF file (hosted elsewhere or inside your own repository)
-  const sameSite = url.protocol === window.location.protocol && url.host === window.location.host;
-  if ((url.protocol === 'https:' || sameSite) && url.pathname.toLowerCase().endsWith('.pdf')) {
-    return { preview: url.href, download: url.href, open: url.href, isDirect: true };
-  }
-  return null;
+function resourceCard(r) {
+  const urls = fileUrls(r.driveLink);
+  const actions = urls
+    ? `<a href="${escapeHtml(urls.preview)}" target="_blank" rel="noopener" class="flex-1 rounded-lg border border-slate-300 py-2 text-center dark:border-zinc-700">Preview</a>
+       <a href="${escapeHtml(urls.download)}" target="_blank" rel="noopener" class="flex-1 rounded-lg bg-indigo-600 py-2 text-center text-white hover:bg-indigo-700 dark:bg-zinc-100 dark:text-zinc-900 dark:hover:bg-zinc-300">Download</a>`
+    : '<span class="flex-1 rounded-lg border border-dashed border-slate-300 py-2 text-center text-slate-500 dark:border-zinc-700">Sample entry, no file yet</span>';
+  return `
+    <article class="flex flex-col rounded-2xl border border-slate-200/80 bg-white p-5 shadow-sm dark:border-zinc-800 dark:bg-zinc-900">
+      <div class="mb-3 flex flex-wrap gap-2">${r.type === 'Test' ? '<span class="rounded-full border border-emerald-200 bg-emerald-100 px-2.5 py-1 text-xs font-semibold text-emerald-800 dark:border-emerald-900 dark:bg-emerald-950 dark:text-emerald-300">Test</span>' : badge(r.type)}<span class="rounded-full bg-amber-100 px-2.5 py-1 text-xs font-semibold text-amber-800 dark:bg-amber-950 dark:text-amber-300">${escapeHtml(r.year || 'Year N/A')}</span></div>
+      <h3 class="font-bold">${escapeHtml(r.title)}</h3>
+      <p class="mb-4 mt-1 text-sm text-slate-600 dark:text-zinc-400">${escapeHtml(r.subject)} · ${escapeHtml(r.program)} · ${escapeHtml(r.branch)}  · Sem ${escapeHtml(r.semester)}</p>
+      <div class="mt-auto flex gap-2 text-sm font-medium">${actions}</div>
+    </article>`;
 }
 
-function fillSelect(select, options, allLabel) {
-  const current = select.value;
-  const all = allLabel ? [['', allLabel]] : [];
-  select.innerHTML = all.concat(options)
-    .map(([value, label]) => `<option value="${escapeHtml(value)}">${escapeHtml(label)}</option>`)
-    .join('');
-  if ([...select.options].some((o) => o.value === current)) select.value = current;
+const page = (title, cards) => `
+  <h1 class="mb-5 text-2xl font-extrabold sm:text-3xl">${escapeHtml(title)}</h1>
+  <div class="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">${cards}</div>`;
+
+/* =========================================================
+   3. ROUTER
+   ========================================================= */
+
+/** "#/ug/avionics/3" -> validated route, or null if the address is wrong. */
+function parseRoute(hash, catalog) {
+  const parts = hash.replace(/^#\/?/, '').split('/').filter(Boolean);
+  if (parts.length > 4) return null;
+  const [programId, branchId, semesterText, subjectSlug] = parts;
+  const route = { programId, branchId };
+
+  if (!programId) return route;
+  if (!own(catalog, programId)) return null;
+  route.program = catalog[programId];
+
+  if (!branchId) return route;
+  if (!own(route.program.branches, branchId)) return null;
+  route.branch = route.program.branches[branchId];
+
+  if (!semesterText) return route;
+  const semester = Number(semesterText);
+  if (!/^\d+$/.test(semesterText) || semester < 1 || semester > route.branch.semesters) return null;
+  route.semester = semester;
+  route.subjectSlug = subjectSlug;
+  return route;
 }
 
-const programOf = (item) => item.program || 'UG';
-const folderKey = (program, branch, semester) => `${program} - ${branch} - Sem ${semester}`;
+function renderBreadcrumbs(route) {
+  const crumbs = [['Home', '#/']];
+  if (route?.program) crumbs.push([route.program.code, `#/${route.programId}`]);
+  if (route?.branch) crumbs.push([route.branch.name, `#/${route.programId}/${route.branchId}`]);
+  if (route?.semester) crumbs.push([`Semester ${route.semester}`, `#/${route.programId}/${route.branchId}/${route.semester}`]);
+  if (route?.subject) crumbs.push([route.subject.name, `#/${route.programId}/${route.branchId}/${route.semester}/${route.subject.slug}`]);
+  if (route?.extra) crumbs.push([route.extra, `#/${route.extraId}`]);
 
-const folderParts = () => Object.keys(bulkFolders)
-  .map((key) => key.match(/^(.+?) - (.+) - Sem ([1-8])$/))
-  .filter(Boolean)
-  .map(([, program, branch]) => ({ program, branch }));
-
-const allPrograms = () => [...new Set([
-  ...PROGRAMS, ...RESOURCES.map(programOf), ...folderParts().map((f) => f.program)
-])];
-
-/** Branches for one program, or for every program when program is ''. */
-function branchesFor(program) {
-  const wanted = (p) => !program || p === program;
-  return [...new Set([
-    ...Object.keys(BRANCHES).filter(wanted).flatMap((p) => BRANCHES[p]),
-    ...RESOURCES.filter((r) => wanted(programOf(r))).map((r) => r.branch),
-    ...folderParts().filter((f) => wanted(f.program)).map((f) => f.branch)
-  ])];
-}
-
-/** Returns a clean Drive folder URL, or null if the link is not a folder. */
-function resolveFolder(raw) {
-  let url;
-  try { url = new URL(String(raw || '').trim()); } catch (e) { return null; }
-  const ok = url.protocol === 'https:' && url.hostname === 'drive.google.com' &&
-    /\/folders\/[\w-]{10,}/.test(url.pathname);
-  return ok ? url.href : null;
+  $('breadcrumbs').innerHTML = `<ol class="flex flex-wrap items-center gap-2">${crumbs.map(([label, href], i) => {
+    const last = i === crumbs.length - 1;
+    const item = last
+      ? `<span aria-current="page" class="font-semibold">${escapeHtml(label)}</span>`
+      : `<a href="${href}" class="text-indigo-600 hover:underline dark:text-zinc-100">${escapeHtml(label)}</a>`;
+    return `<li class="flex items-center gap-2">${item}${last ? '' : '<span aria-hidden="true">&gt;</span>'}</li>`;
+  }).join('')}</ol>`;
 }
 
 /* =========================================================
-   4. FILTERING AND CARDS
+   4. PAGES (basic for now; Days 2 and 3 replace these)
    ========================================================= */
 
-const BADGES = {
-  Notes: 'bg-indigo-100 text-indigo-800 dark:bg-indigo-950 dark:text-indigo-300',
-  PYQ: 'bg-amber-100 text-amber-800 dark:bg-amber-950 dark:text-amber-300',
-  'Mid-Sem PYQ': 'bg-amber-100 text-amber-800 dark:bg-amber-950 dark:text-amber-300',
-  'End-Sem PYQ': 'bg-rose-100 text-rose-800 dark:bg-rose-950 dark:text-rose-300',
-  Syllabus: 'bg-emerald-100 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-300'
-};
+async function homePage(catalog) {
+  const latest = (await getResources())
+    .slice()
+    .sort((a, b) => (b.addedAt || '').localeCompare(a.addedAt || ''))
+    .slice(0, 3);
 
-const selected = { program: '', branch: '', semester: '', type: '' };
-
-const matchesType = (item, type) =>
-  !type || item.type === type || (item.type === 'PYQ' && type.endsWith('PYQ'));
-
-function getFiltered() {
-  const words = $('search').value.toLowerCase().split(/\s+/).filter(Boolean);
-  const { program, branch, semester, type } = selected;
-
-  return RESOURCES
-    .map((item, index) => ({ item, index }))
-    .filter(({ item }) => {
-      const text = `${item.title} ${item.subject} ${item.year || ''}`.toLowerCase();
-      return words.every((w) => text.includes(w)) &&
-        (!program || programOf(item) === program) &&
-        (!branch || item.branch === branch) &&
-        (!semester || String(item.semester) === semester) &&
-        matchesType(item, type);
-    });
-}
-
-const PILL = 'rounded-full border px-3 py-1.5 text-sm font-medium transition';
-const PILL_ON = 'border-indigo-600 bg-indigo-600 text-white';
-const PILL_OFF = 'border-slate-300 hover:bg-slate-100 dark:border-slate-700 dark:hover:bg-slate-800';
-
-function renderPills() {
-  const same = (list) => list.map((v) => [v, v]);
-  const groups = {
-    program: same(allPrograms()),
-    branch: same(branchesFor(selected.program)),
-    semester: SEMESTERS.map((s) => [String(s), `Sem ${s}`]),
-    type: Object.entries(TYPES)
-  };
-
-  Object.entries(groups).forEach(([group, options]) => {
-    $(`${group}Pills`).innerHTML = [['', 'All'], ...options].map(([value, label]) => {
-      const on = selected[group] === value;
-      return `<button type="button" data-group="${group}" data-value="${escapeHtml(value)}" aria-pressed="${on}" class="${PILL} ${on ? PILL_ON : PILL_OFF}">${escapeHtml(label)}</button>`;
-    }).join('');
-  });
-}
-
-function choose(group, value) {
-  selected[group] = value;
-  if (group === 'program' && !branchesFor(value).includes(selected.branch)) selected.branch = '';
-  renderPills();
-  render();
-  // Pills are redrawn, so put keyboard focus back on the one just chosen.
-  [...$(`${group}Pills`).children].find((b) => b.dataset.value === value)?.focus();
-}
-
-function renderBulkBar() {
-  const { program, branch, semester } = selected;
-  const matches = !branch || !semester ? [] : (program ? [program] : allPrograms())
-    .map((p) => ({ key: folderKey(p, branch, semester) }))
-    .map(({ key }) => ({ key, url: resolveFolder(bulkFolders[key]) }))
-    .filter((m) => m.url);
-
-  $('bulkBar').innerHTML = matches.map(({ key, url }) => `
-    <a href="${escapeHtml(url)}" target="_blank" rel="noopener" class="block rounded-2xl bg-emerald-700 px-5 py-4 text-center text-white shadow-lg hover:bg-emerald-800">
-      <span class="block text-lg font-bold">📁 Download All PYQs / Materials (Drive Folder)</span>
-      <span class="block text-sm text-emerald-100">${escapeHtml(key)} · opens in Google Drive</span>
+  const programs = Object.entries(catalog).map(([id, p]) => `
+    <a href="#/${id}" class="group rounded-2xl border border-slate-200/80 bg-white p-6 shadow-sm transition hover:-translate-y-1 hover:border-indigo-500 hover:shadow-lg dark:border-zinc-800 dark:bg-zinc-900 dark:hover:border-zinc-500">
+      <span class="mb-4 grid h-12 w-12 place-items-center rounded-xl bg-indigo-50 text-2xl dark:bg-zinc-800" aria-hidden="true">${ICONS[id]}</span>
+      <span class="block text-xl font-bold">${escapeHtml(p.name)}</span>
+      <span class="mt-1 block text-sm text-slate-600 dark:text-zinc-400">${escapeHtml(PREVIEWS[id])}</span>
+      <span class="mt-4 block text-sm font-semibold text-indigo-600 transition group-hover:translate-x-1 dark:text-zinc-100">Explore Branches →</span>
     </a>`).join('');
-  $('bulkBar').classList.toggle('hidden', !matches.length);
+
+  return `
+    <section class="rounded-3xl border border-indigo-100 bg-gradient-to-br from-indigo-50 to-white px-5 py-10 text-center dark:border-zinc-800 dark:from-zinc-900 dark:to-zinc-900 sm:px-10">
+      ${badge('IIST Student Resource Portal')}
+      <h1 class="mx-auto mt-4 max-w-2xl text-3xl font-extrabold sm:text-4xl">All Your Notes, PYQs &amp; Syllabus in One Place</h1>
+      <p class="mt-3 text-slate-600 dark:text-zinc-400">Find study material for every IIST program, branch and semester.</p>
+      <input id="globalSearch" type="search" autocomplete="off" aria-label="Search all resources" placeholder="Search subject, title, branch or type..." class="mx-auto mt-6 block w-full max-w-xl rounded-xl border border-slate-200 bg-slate-50 px-4 py-3 shadow-sm outline-none focus:ring-2 focus:ring-indigo-500 dark:border-zinc-700 dark:bg-zinc-950 dark:focus:ring-zinc-400">
+    </section>
+
+    <div id="searchResults" class="mt-6 hidden"></div>
+
+    <div id="homeRest">
+      <div class="mt-6 grid gap-4 sm:grid-cols-2">${programs}</div>
+
+      <h2 class="mb-4 mt-10 text-xl font-bold">Recently Added Resources</h2>
+      <div class="grid gap-4 md:grid-cols-3">${latest.map(resourceCard).join('')}</div>
+
+      <section id="about" class="mt-10 scroll-mt-20 rounded-2xl border border-slate-200/80 bg-white p-6 shadow-sm dark:border-zinc-800 dark:bg-zinc-900">
+        <h2 class="mb-5 text-xl font-bold">About IIST Study Hub</h2>
+        <div class="grid gap-6 md:grid-cols-2">
+          <div>
+            <h3 class="font-semibold">Why This Portal Exists</h3>
+            <p class="mt-2 text-sm leading-6 text-slate-600 dark:text-zinc-400">Built for students of the Indian Institute of Space Science and Technology (IIST) to easily access organized lecture notes, Mid-Sem and End-Sem previous year papers, and syllabi across UG and PG programs, without digging through scattered Drive links or WhatsApp groups.</p>
+          </div>
+          <div>
+            <h3 class="font-semibold">How Students Can Help</h3>
+            <p class="mb-4 mt-2 text-sm leading-6 text-slate-600 dark:text-zinc-400">Batchmates and seniors, share your notes and papers so the archive grows every semester.</p>
+            <a href="#/contribute" data-contribute class="inline-block rounded-xl bg-indigo-600 px-4 py-2 text-sm font-semibold text-white hover:bg-indigo-700 dark:bg-zinc-100 dark:text-zinc-900 dark:hover:bg-zinc-300">Contribute Notes</a>
+          </div>
+        </div>
+      </section>
+    </div>`;
 }
 
-function render() {
-  const results = getFiltered();
-  renderBulkBar();
-
-  $('cards').innerHTML = results.map(({ item, index }) => `
-    <article class="flex flex-col rounded-2xl border border-slate-200 bg-white p-5 shadow-sm transition duration-200 hover:-translate-y-1 hover:border-indigo-400 hover:shadow-lg dark:border-slate-800 dark:bg-slate-900 dark:hover:border-indigo-500">
-      <div class="flex items-center justify-between gap-2">
-        <span class="rounded-full px-3 py-1 text-xs font-semibold ${BADGES[item.type] || BADGES.Notes}">${escapeHtml(TYPES[item.type] || item.type)}</span>
-        <span class="text-xs font-medium text-slate-500 dark:text-slate-400">Sem ${escapeHtml(item.semester)}${item.year ? ` · ${escapeHtml(item.year)}` : ''}</span>
-      </div>
-      <h3 class="mt-3 break-words text-lg font-bold leading-snug">${escapeHtml(item.title)}</h3>
-      <p class="mt-1 text-sm text-slate-600 dark:text-slate-400">${escapeHtml(item.subject)} · ${escapeHtml(programOf(item))} · ${escapeHtml(item.branch)}</p>
-      <div class="mt-auto flex gap-2 pt-4">
-        <button type="button" data-view="${index}" class="flex-1 rounded-xl bg-indigo-600 px-4 py-2 font-semibold text-white hover:bg-indigo-700">View</button>
-        <button type="button" data-download="${index}" class="flex-1 rounded-xl border border-slate-300 px-4 py-2 font-semibold hover:bg-slate-100 dark:border-slate-700 dark:hover:bg-slate-800">Download</button>
-      </div>
-    </article>`).join('');
-
-  $('emptyState').classList.toggle('hidden', results.length > 0);
-  $('resultCount').textContent = `${results.length} of ${RESOURCES.length} files`;
+function contributePage() {
+  return `
+    <section class="max-w-2xl rounded-2xl border border-slate-200/80 bg-white p-6 shadow-sm dark:border-zinc-800 dark:bg-zinc-900">
+      <h1 class="text-2xl font-extrabold">Contribute Notes</h1>
+      <p class="mt-3 text-slate-600 dark:text-zinc-400">Send your PDF to the person who maintains this portal, with these details:</p>
+      <ul class="mt-3 list-disc pl-5 text-sm leading-7">
+        <li>Program, branch and semester</li>
+        <li>Subject and title</li>
+        <li>Type: Notes, Mid-Sem PYQ, End-Sem PYQ, Test or Syllabus</li>
+        <li>Exam year, for question papers</li>
+      </ul>
+    </section>`;
 }
 
-/* =========================================================
-   5. PDF VIEWER AND DOWNLOAD
-   ========================================================= */
-
-let activeBlob = null;
-
-const safeFileName = (title) => title.replace(/[\\/:*?"<>|]+/g, ' ').replace(/\s+/g, ' ').trim() + '.pdf';
-
-function setDownloadAttributes(anchor, links, title) {
-  anchor.href = links.download;
-  if (links.isSample || links.isDirect) anchor.setAttribute('download', safeFileName(title));
-  else anchor.removeAttribute('download');
+async function programPage({ programId, program }) {
+  const cards = await Promise.all(Object.entries(program.branches).map(async ([id, b]) => {
+    const items = await getResources({ program: program.code, branch: b.name });
+    const count = items.filter((r) => r.semester <= b.semesters).length;
+    return linkCard(`#/${programId}/${id}`, b.label, ICONS[id] || '📘', [`${b.semesters} semesters`, countLabel(count)]);
+  }));
+  return page(`${program.name} branches`, cards.join(''));
 }
 
-function downloadItem(item) {
-  const links = resolveLink(item.link, item.title);
-  if (!links) return alert('This link is invalid. Please tell the site admin.');
-  const a = document.createElement('a');
-  setDownloadAttributes(a, links, item.title);
-  a.target = '_blank';
-  a.rel = 'noopener';
-  document.body.appendChild(a);
-  a.click();
-  a.remove();
-  if (links.isSample) setTimeout(() => URL.revokeObjectURL(links.download), 60000);
+async function branchPage({ programId, branchId, program, branch }) {
+  const items = await getResources({ program: program.code, branch: branch.name });
+  const cards = Array.from({ length: branch.semesters }, (_, i) => {
+    const count = items.filter((r) => r.semester === i + 1).length;
+    return linkCard(`#/${programId}/${branchId}/${i + 1}`, `Semester ${i + 1}`, `S${i + 1}`, [countLabel(count)]);
+  }).join('');
+  return page(branch.label, cards);
 }
 
-function openViewer(item) {
-  const links = resolveLink(item.link, item.title);
-  if (!links) return alert('This link is invalid. Please tell the site admin.');
+const contributeButton = '<a href="#/contribute" data-contribute class="mt-4 inline-block rounded-xl bg-indigo-600 px-4 py-2 text-sm font-semibold text-white">Contribute Notes</a>';
 
-  $('viewerTitle').textContent = item.title;
-  setDownloadAttributes($('viewerDownload'), links, item.title);
-  $('viewerOpen').href = links.open;
+const emptyState = (message) => `
+  <div class="rounded-2xl border border-dashed border-slate-300 p-8 text-center dark:border-slate-700">
+    <p class="text-slate-600 dark:text-slate-400">${escapeHtml(message)}</p>
+    ${contributeButton}
+  </div>`;
 
-  const body = $('viewerBody');
-  body.innerHTML = '';
+async function semesterPage({ programId, branchId, branch, semester }) {
+  const subjects = await getSubjects(programId, branchId, semester);
+  const rows = subjects.map((s) => `
+    <li>
+      <a href="#/${programId}/${branchId}/${semester}/${s.slug}" class="flex flex-col gap-3 rounded-2xl border border-slate-200 bg-white p-4 shadow-sm transition hover:border-indigo-500 hover:shadow-md dark:border-slate-800 dark:bg-slate-900 sm:flex-row sm:items-center">
+        <span class="flex-1 font-bold">${escapeHtml(s.name)}</span>
+        <span>${badge(s.files ? `${s.files} File${s.files === 1 ? '' : 's'}` : 'Coming Soon')}</span>
+        <span class="text-sm font-semibold text-indigo-600 dark:text-indigo-400">View Materials →</span>
+      </a>
+    </li>`).join('');
 
-  // Many phone browsers cannot show a raw PDF inside a page (Drive previews are fine).
-  if ((links.isSample || links.isDirect) && navigator.pdfViewerEnabled === false) {
-    body.innerHTML = '<p class="p-8 text-center">Your browser cannot preview this file here. Tap <b>Download</b> to open it.</p>';
-  } else {
-    const frame = document.createElement('iframe');
-    frame.src = links.preview;
-    frame.title = item.title;
-    frame.className = 'h-full w-full border-0';
-    frame.allow = 'fullscreen';
-    body.appendChild(frame);
-  }
-
-  if (links.isSample) activeBlob = links.preview;
-  $('viewerModal').showModal();
+  return `
+    <h1 class="mb-5 text-2xl font-extrabold sm:text-3xl">${escapeHtml(branch.label)}: Semester ${semester}</h1>
+    ${rows ? `<ul class="space-y-3">${rows}</ul>` : emptyState('No subjects listed for this semester yet.')}`;
 }
 
-function cleanUpViewer() {
-  $('viewerBody').innerHTML = '';
-  if (activeBlob) {
-    const old = activeBlob;
-    activeBlob = null;
-    setTimeout(() => URL.revokeObjectURL(old), 60000);
-  }
+const TYPE_TABS = [['All', 'All'], ['Notes', 'Notes'], ['Mid-Sem', 'Mid-Sem PYQ'], ['End-Sem', 'End-Sem PYQ'], ['Test', 'Test'], ['Syllabus', 'Syllabus']];
+
+async function subjectPage({ program, branch, semester, subject }) {
+  const items = (await getResources({ program: program.code, branch: branch.name, semester }))
+    .filter((r) => slugify(r.subject) === subject.slug)
+    .sort((a, b) => Number(b.year || 0) - Number(a.year || 0));
+  const folder = await getFolderLink(program.code, branch.name, semester);
+
+  const tabs = TYPE_TABS.map(([label, type]) => `<button type="button" data-filter="${type}" aria-pressed="${type === 'All'}" class="rounded-full border border-slate-300 px-4 py-1.5 text-sm font-medium aria-pressed:border-indigo-600 aria-pressed:bg-indigo-600 aria-pressed:text-white dark:border-slate-700">${label}</button>`).join('');
+
+  const folderButton = folder && /^https:\/\//.test(folder)
+    ? `<a href="${escapeHtml(folder)}" target="_blank" rel="noopener" class="rounded-xl border border-indigo-600 px-4 py-2 text-center text-sm font-semibold text-indigo-600 dark:text-indigo-400">📁 Semester ${semester} Drive Folder</a>`
+    : '<span class="rounded-xl border border-dashed border-slate-300 px-4 py-2 text-center text-sm text-slate-500 dark:border-slate-700">📁 Drive folder not added yet</span>';
+
+  const cards = items.map((r) => `
+    <div class="grid" data-item data-type="${escapeHtml(r.type)}" data-text="${escapeHtml(`${r.title} ${r.type} ${r.year || ''}`.toLowerCase())}">${resourceCard(r)}</div>`).join('');
+
+  return `
+    <h1 class="mb-5 text-2xl font-extrabold sm:text-3xl">${escapeHtml(subject.name)}</h1>
+    <div class="mb-4 flex flex-col gap-3 sm:flex-row">
+      <input id="subjectSearch" type="search" autocomplete="off" aria-label="Search this subject" placeholder="Search title, type or year..." class="flex-1 rounded-xl border border-slate-300 bg-white px-4 py-2 outline-none focus:ring-2 focus:ring-indigo-500 dark:border-slate-700 dark:bg-slate-950">
+      ${folderButton}
+    </div>
+    <div class="mb-6 flex flex-wrap gap-2" role="group" aria-label="Filter by type">${tabs}</div>
+    ${items.length
+      ? `<div class="grid gap-4 md:grid-cols-3">${cards}</div><p id="noMatch" class="hidden text-slate-500">No files match this filter.</p>`
+      : emptyState('Coming soon. No files for this subject yet.')}`;
 }
 
-/* =========================================================
-   6. SECRET ADMIN PANEL
-   ========================================================= */
-
-const QUEUE_KEY = 'adminQueue';
-let unlocked = false;
-let queue = [];
-try { queue = JSON.parse(storage.get(QUEUE_KEY)) || []; } catch (e) { queue = []; }
-if (!Array.isArray(queue)) queue = [];
-
-const FOLDER_QUEUE_KEY = 'adminFolderQueue';
-let folderQueue = [];
-try { folderQueue = JSON.parse(storage.get(FOLDER_QUEUE_KEY)) || []; } catch (e) { folderQueue = []; }
-if (!Array.isArray(folderQueue)) folderQueue = [];
-
-function openAdmin() {
-  if (document.querySelector('dialog[open]')) return;
-  if (unlocked) return showAdminPanel();
-  $('loginForm').reset();
-  $('loginError').classList.add('hidden');
-  $('loginModal').showModal();
-  $('password').focus();
-}
-
-function updateBranchList() {
-  const fill = (listId, program) => {
-    $(listId).innerHTML = branchesFor(program).map((b) => `<option value="${escapeHtml(b)}"></option>`).join('');
-  };
-  fill('branchList', $('adminProgram').value);
-  fill('folderBranchList', $('folderProgram').value);
-}
-
-function showTab(name) {
-  ['material', 'folder'].forEach((tab) => {
-    const on = tab === name;
-    $(`${tab}Panel`).classList.toggle('hidden', !on);
-    $(`${tab}Tab`).setAttribute('aria-pressed', on);
-    $(`${tab}Tab`).className = `${PILL} ${on ? PILL_ON : PILL_OFF}`;
+function applySubjectFilters() {
+  const type = document.querySelector('[data-filter][aria-pressed="true"]').dataset.filter;
+  const words = $('subjectSearch').value.toLowerCase().split(/\s+/).filter(Boolean);
+  let shown = 0;
+  document.querySelectorAll('[data-item]').forEach((item) => {
+    const match = (type === 'All' || item.dataset.type === type) && words.every((word) => item.dataset.text.includes(word));
+    item.classList.toggle('hidden', !match);
+    if (match) shown++;
   });
+  $('noMatch')?.classList.toggle('hidden', shown > 0);
 }
 
-function showAdminPanel() {
-  updateBranchList();
-  setMessage('');
-  setFolderMessage('');
-  updateSnippet();
-  updateFolderSnippet();
-  showTab('material');
-  $('adminModal').showModal();
-}
+const notFoundPage = () =>
+  '<h1 class="text-2xl font-bold">Page not found</h1><a href="#/" class="mt-3 inline-block text-indigo-600 underline dark:text-zinc-100">Go to Home</a>';
 
-function setMessage(text, isError = false, id = 'adminMessage') {
-  const el = $(id);
-  el.textContent = text;
-  el.className = `text-sm sm:col-span-2 ${isError ? 'text-red-600' : 'text-emerald-600'}`;
-}
+let renderId = 0;
 
-const setFolderMessage = (text, isError = false) => setMessage(text, isError, 'folderMessage');
+async function renderRoute() {
+  const id = ++renderId;
+  const catalog = await getCatalog();
+  const section = window.location.hash.replace(/^#\/?/, '').replace(/\/$/, '');
+  let route;
+  let html;
 
-function updateSnippet() {
-  // Every line ends with a comma so it can sit above the existing entries.
-  $('snippet').value = queue.map((entry) => `  ${JSON.stringify(entry)},`).join('\n');
-  storage.set(QUEUE_KEY, JSON.stringify(queue));
-}
-
-function updateFolderSnippet() {
-  $('folderSnippet').value = folderQueue
-    .map(({ key, link }) => `  ${JSON.stringify(key)}: ${JSON.stringify(link)},`).join('\n');
-  storage.set(FOLDER_QUEUE_KEY, JSON.stringify(folderQueue));
-}
-
-function addFolder(event) {
-  event.preventDefault();
-  const form = event.target;
-  const data = Object.fromEntries(new FormData(form));
-  const branch = data.branch.trim();
-  const link = data.link.trim();
-
-  if (!branch) return setFolderMessage('Branch cannot be blank.', true);
-  if (!resolveFolder(link)) {
-    return setFolderMessage('Use a Google Drive FOLDER link (drive.google.com/drive/folders/…).', true);
-  }
-  const key = folderKey(data.program, branch, data.semester);
-  if (Object.prototype.hasOwnProperty.call(bulkFolders, key)) {
-    return setFolderMessage(`"${key}" is already in app.js. Edit that line instead.`, true);
+  if (section === 'about') {
+    route = { extra: 'About', extraId: 'about' };
+    html = await homePage(catalog);
+  } else if (section === 'contribute') {
+    route = { extra: 'Contribute', extraId: 'contribute' };
+    html = contributePage();
+  } else {
+    route = parseRoute(window.location.hash, catalog);
+    if (route?.subjectSlug) {
+      const subjects = await getSubjects(route.programId, route.branchId, route.semester);
+      route.subject = subjects.find((s) => s.slug === route.subjectSlug);
+      if (!route.subject) route = null;
+    }
+    if (!route) html = notFoundPage();
+    else if (route.subject) html = await subjectPage(route);
+    else if (route.semester) html = await semesterPage(route);
+    else if (route.branch) html = await branchPage(route);
+    else if (route.program) html = await programPage(route);
+    else html = await homePage(catalog);
   }
 
-  folderQueue = folderQueue.filter((f) => f.key !== key).concat({ key, link });
-  updateFolderSnippet();
-  form.elements.link.value = '';
-  setFolderMessage(`Added ${key}.`);
-}
-
-function addEntry(event) {
-  event.preventDefault();
-  const form = event.target;
-  const data = Object.fromEntries(new FormData(form));
-  const entry = {
-    program: data.program,
-    title: data.title.trim(),
-    subject: data.subject.trim(),
-    branch: data.branch.trim(),
-    semester: Number(data.semester),
-    type: data.type,
-    link: data.link.trim()
-  };
-  if (data.year) entry.year = Number(data.year);
-
-  if (entry.type.endsWith('PYQ') && !entry.year) {
-    return setMessage('Choose the exam year for a question paper.', true);
-  }
-  if (!entry.title || !entry.subject || !entry.branch) {
-    return setMessage('Title, subject and branch cannot be blank.', true);
-  }
-  if (entry.link === 'sample' || !resolveLink(entry.link)) {
-    return setMessage('Use a Google Drive FILE link (not a folder) or a .pdf link.', true);
-  }
-  if (queue.concat(RESOURCES).some((r) => r.link === entry.link)) {
-    return setMessage('That link has already been added.', true);
-  }
-
-  queue.push(entry);
-  updateSnippet();
-  form.elements.title.value = '';
-  form.elements.link.value = '';
-  form.elements.title.focus();
-  setMessage(`Added. ${queue.length} new ${queue.length === 1 ? 'entry' : 'entries'} in the snippet.`);
-}
-
-function testLink() {
-  const links = resolveLink($('adminForm').elements.link.value);
-  if (!links || links.isSample) return setMessage('That link is not a usable Drive file or PDF link.', true);
-  window.open(links.preview, '_blank', 'noopener');
-  setMessage('Preview opened. Check it in a private window to confirm others can see it.');
-}
-
-async function copySnippet(boxId = 'snippet', report = setMessage) {
-  const box = $(boxId);
-  if (!box.value) return report('Nothing to copy yet.', true);
-  try {
-    await navigator.clipboard.writeText(box.value);
-    report('Copied. Paste it into app.js, then upload the file again.');
-  } catch (e) {
-    box.select();
-    const ok = document.execCommand('copy');
-    report(ok ? 'Copied.' : 'Press Ctrl+C (or long-press) to copy the selected text.', !ok);
-  }
+  if (id !== renderId) return; // a newer navigation already started
+  renderBreadcrumbs(route);
+  $('view').innerHTML = html;
+  applyContributeLinks();
+  setActiveNav(section.split('/')[0] || 'home');
+  if (section === 'about') $('about').scrollIntoView();
+  else window.scrollTo(0, 0);
 }
 
 /* =========================================================
-   7. THEME AND EVENTS
+   5. THEME AND START
    ========================================================= */
 
 function updateThemeButton() {
@@ -508,105 +344,152 @@ function updateThemeButton() {
   $('themeToggle').setAttribute('aria-label', `Switch to ${dark ? 'light' : 'dark'} mode`);
 }
 
-function init() {
-  const semesterOptions = SEMESTERS.map((s) => [String(s), `Semester ${s}`]);
-  const typeOptions = Object.entries(TYPES);
-
-  fillSelect($('adminSemester'), semesterOptions);
-  fillSelect($('adminType'), typeOptions);
-  fillSelect($('adminProgram'), ADMIN_PROGRAMS.map((p) => [p, p]));
-  fillSelect($('folderProgram'), ADMIN_PROGRAMS.map((p) => [p, p]));
-  fillSelect($('folderSemester'), semesterOptions);
-  const years = [];
-  for (let y = new Date().getFullYear(); y >= FIRST_EXAM_YEAR; y -= 1) years.push([String(y), String(y)]);
-  fillSelect($('adminYear'), years, 'Not applicable');
-
-  $('search').addEventListener('input', render);
-  $('explore').addEventListener('click', (event) => {
-    const pill = event.target.closest('button[data-group]');
-    if (pill) choose(pill.dataset.group, pill.dataset.value);
-  });
-  $('clearFilters').addEventListener('click', () => {
-    $('search').value = '';
-    Object.keys(selected).forEach((group) => { selected[group] = ''; });
-    renderPills();
-    render();
-  });
-
-  $('cards').addEventListener('click', (event) => {
-    const button = event.target.closest('button');
-    if (!button) return;
-    if (button.dataset.view !== undefined) openViewer(RESOURCES[button.dataset.view]);
-    if (button.dataset.download !== undefined) downloadItem(RESOURCES[button.dataset.download]);
-  });
-
-  $('themeToggle').addEventListener('click', () => {
-    const dark = document.documentElement.classList.toggle('dark');
-    storage.set('theme', dark ? 'dark' : 'light');
-    updateThemeButton();
-  });
-
-  // Close buttons and backdrop clicks
-  document.querySelectorAll('dialog').forEach((dialog) => {
-    dialog.querySelectorAll('[data-close]').forEach((b) => b.addEventListener('click', () => dialog.close()));
-  });
-  $('viewerModal').addEventListener('click', (event) => {
-    if (event.target === $('viewerModal')) $('viewerModal').close();
-  });
-  $('viewerModal').addEventListener('close', cleanUpViewer);
-
-  // Secret shortcut: Alt + Shift + A
-  document.addEventListener('keydown', (event) => {
-    if (event.altKey && event.shiftKey && event.code === 'KeyA') {
-      event.preventDefault();
-      openAdmin();
-    }
-  });
-
-  // Secret gesture for phones: 5 quick taps on the footer text
-  let taps = 0;
-  let tapTimer;
-  $('secretTrigger').addEventListener('click', () => {
-    clearTimeout(tapTimer);
-    taps += 1;
-    if (taps >= 5) { taps = 0; openAdmin(); return; }
-    tapTimer = setTimeout(() => { taps = 0; }, 800);
-  });
-
-  $('loginForm').addEventListener('submit', (event) => {
-    event.preventDefault();
-    if ($('password').value !== ADMIN_PASSWORD) {
-      $('loginError').classList.remove('hidden');
-      return;
-    }
-    unlocked = true;
-    $('loginModal').close();
-    showAdminPanel();
-  });
-
-  $('adminForm').addEventListener('submit', addEntry);
-  $('testLink').addEventListener('click', testLink);
-  $('copySnippet').addEventListener('click', () => copySnippet());
-
-  $('materialTab').addEventListener('click', () => showTab('material'));
-  $('folderTab').addEventListener('click', () => showTab('folder'));
-  $('adminProgram').addEventListener('change', updateBranchList);
-  $('folderProgram').addEventListener('change', updateBranchList);
-  $('folderForm').addEventListener('submit', addFolder);
-  $('copyFolders').addEventListener('click', () => copySnippet('folderSnippet', setFolderMessage));
-  $('undoFolder').addEventListener('click', () => { folderQueue.pop(); updateFolderSnippet(); setFolderMessage('Removed the last folder.'); });
-  $('undoLast').addEventListener('click', () => { queue.pop(); updateSnippet(); setMessage('Removed the last entry.'); });
-  $('clearQueue').addEventListener('click', () => {
-    if (!queue.length || !confirm('Clear all entries in the snippet?')) return;
-    queue = [];
-    updateSnippet();
-    setMessage('Snippet cleared.');
-  });
-
-  $('year').textContent = new Date().getFullYear();
+$('themeToggle').addEventListener('click', () => {
+  const dark = document.documentElement.classList.toggle('dark');
+  try { localStorage.setItem('theme', dark ? 'dark' : 'light'); } catch (e) { /* storage blocked */ }
   updateThemeButton();
-  renderPills();
-  render();
+});
+
+function setActiveNav(key) {
+  document.querySelectorAll('[data-nav]').forEach((link) => {
+    if (link.dataset.nav === key) link.setAttribute('aria-current', 'page');
+    else link.removeAttribute('aria-current');
+  });
 }
 
-init();
+function applyContributeLinks() {
+  if (!CONTRIBUTE_FORM_URL) return;
+  document.querySelectorAll('[data-contribute]').forEach((link) => {
+    link.href = CONTRIBUTE_FORM_URL;
+    link.target = '_blank';
+    link.rel = 'noopener';
+  });
+}
+
+const desktop = window.matchMedia('(min-width: 1024px)');
+
+function syncToggle() {
+  const open = desktop.matches
+    ? !document.documentElement.classList.contains('sidebar-collapsed')
+    : !$('sidebar').classList.contains('-translate-x-full');
+  $('menuToggle').setAttribute('aria-expanded', String(open));
+}
+
+function setMenu(open) {
+  $('sidebar').classList.toggle('-translate-x-full', !open);
+  $('sidebar').classList.toggle('invisible', !open);
+  $('overlay').classList.toggle('hidden', !open);
+  syncToggle();
+}
+
+$('menuToggle').addEventListener('click', () => {
+  if (desktop.matches) {
+    const collapsed = document.documentElement.classList.toggle('sidebar-collapsed');
+    try { localStorage.setItem('sidebar', collapsed ? 'collapsed' : 'expanded'); } catch (e) { /* storage blocked */ }
+    syncToggle();
+  } else {
+    setMenu(true);
+    $('menuClose').focus();
+  }
+});
+$('menuClose').addEventListener('click', () => { setMenu(false); $('menuToggle').focus(); });
+desktop.addEventListener('change', () => setMenu(false));
+syncToggle();
+
+$('overlay').addEventListener('click', () => setMenu(false));
+document.addEventListener('keydown', (e) => { if (e.key === 'Escape') setMenu(false); });
+
+$('sidebar').addEventListener('click', (e) => {
+  const link = e.target.closest('a');
+  if (!link) return;
+  setMenu(false);
+  // Same hash means no hashchange event, so scroll to About by hand
+  if (link.getAttribute('href') === '#/about' && window.location.hash === '#/about') {
+    e.preventDefault();
+    renderRoute();
+  }
+});
+
+$('view').addEventListener('click', (e) => {
+  const tab = e.target.closest('[data-filter]');
+  if (!tab) return;
+  document.querySelectorAll('[data-filter]').forEach((b) => b.setAttribute('aria-pressed', String(b === tab)));
+  applySubjectFilters();
+});
+
+$('view').addEventListener('input', (e) => {
+  if (e.target.id === 'subjectSearch') applySubjectFilters();
+});
+
+let searchId = 0;
+
+$('view').addEventListener('input', async (e) => {
+  if (e.target.id !== 'globalSearch') return;
+  const id = ++searchId;
+  const words = e.target.value.toLowerCase().split(/\s+/).filter(Boolean);
+  const all = await getResources();
+  if (id !== searchId || !$('searchResults')) return;
+
+  const matches = all.filter((r) => {
+    const text = `${r.title} ${r.subject} ${r.type} ${r.program} ${r.branch} sem ${r.semester} ${r.year || ''}`.toLowerCase();
+    return words.every((word) => text.includes(word));
+  });
+
+  $('searchResults').classList.toggle('hidden', !words.length);
+  $('homeRest').classList.toggle('hidden', words.length > 0);
+  $('searchResults').innerHTML = !words.length ? '' : `
+    <p class="mb-3 text-sm text-slate-500">${countLabel(matches.length)} found</p>
+    <div class="grid gap-4 md:grid-cols-3">${matches.map(resourceCard).join('')}</div>`;
+});
+
+const adminForm = $('adminForm');
+const field = (name) => adminForm.elements.namedItem(name);
+
+async function fillBranches() {
+  const catalog = await getCatalog();
+  const program = Object.values(catalog).find((p) => p.code === field('program').value);
+  const names = [...Object.values(program.branches).map((b) => b.name), 'Common'];
+  field('branch').innerHTML = names.map((n) => `<option>${escapeHtml(n)}</option>`).join('');
+  field('semester').max = Math.max(...Object.values(program.branches).map((b) => b.semesters));
+}
+
+$('adminOpen').addEventListener('click', async () => {
+  const catalog = await getCatalog();
+  setMenu(false);
+  adminForm.reset();
+  $('adminOutput').value = '';
+  $('adminCopy').textContent = 'Copy';
+  field('program').innerHTML = Object.values(catalog).map((p) => `<option>${escapeHtml(p.code)}</option>`).join('');
+  await fillBranches();
+  $('adminModal').showModal();
+});
+
+$('adminClose').addEventListener('click', () => $('adminModal').close());
+field('program').addEventListener('change', fillBranches);
+
+adminForm.addEventListener('submit', (e) => {
+  e.preventDefault();
+  const quote = (s) => `'${String(s).trim().replace(/\\/g, '\\\\').replace(/'/g, "\\'")}'`;
+  const value = (name) => field(name).value;
+  const now = new Date();
+  const today = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
+
+  $('adminOutput').value = `  { program: ${quote(value('program'))}, branch: ${quote(value('branch'))}, semester: ${Number(value('semester'))}, subject: ${quote(value('subject'))}, title: ${quote(value('title'))}, type: ${quote(value('type'))}, year: ${value('year') ? quote(value('year')) : null}, driveLink: ${quote(value('driveLink'))}, addedAt: ${quote(today)} },`;
+  $('adminCopy').textContent = 'Copy';
+});
+
+$('adminCopy').addEventListener('click', async () => {
+  if (!$('adminOutput').value) return;
+  try {
+    await navigator.clipboard.writeText($('adminOutput').value);
+    $('adminCopy').textContent = 'Copied!';
+  } catch (err) {
+    $('adminOutput').select();
+    $('adminCopy').textContent = 'Press Ctrl+C';
+  }
+});
+
+window.addEventListener('hashchange', renderRoute);
+$('year').textContent = new Date().getFullYear();
+updateThemeButton();
+renderRoute();
