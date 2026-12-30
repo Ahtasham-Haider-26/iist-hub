@@ -48,7 +48,7 @@ const own = (object, key) => Object.prototype.hasOwnProperty.call(object, key);
 
 const slugify = (text) => String(text).toLowerCase().replace(/&/g, 'and').replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
 
-const CONTRIBUTE_FORM_URL = ''; // your Google Form link goes between the quotes
+const CONTRIBUTE_FORM_URL = 'https://docs.google.com/forms/d/e/1FAIpQLSf0wd3WBlP9x0lXOk2wLVLZjZxzsCm6AI2GwGd1OitwuL7xyg/viewform?usp=dialog'; // your Google Form link goes between the quotes
 
 const ICONS = {
   ug: '🎓', pg: '🔬', aerospace: '🚀', avionics: '📡', 'dual-degree': '🔗',
@@ -269,7 +269,10 @@ async function subjectPage({ program, branch, semester, subject }) {
     <div class="grid" data-item data-type="${escapeHtml(r.type)}" data-text="${escapeHtml(`${r.title} ${r.type} ${r.year || ''}`.toLowerCase())}">${resourceCard(r)}</div>`).join('');
 
   return `
-    <h1 class="mb-5 text-2xl font-extrabold sm:text-3xl">${escapeHtml(subject.name)}</h1>
+    <div class="mb-5 flex flex-wrap items-center justify-between gap-3">
+      <h1 class="text-2xl font-extrabold sm:text-3xl">${escapeHtml(subject.name)}</h1>
+      <button type="button" data-share class="rounded-xl border border-slate-300 px-4 py-2 text-sm font-semibold hover:bg-slate-100 dark:border-zinc-700 dark:hover:bg-zinc-800">🔗 Share</button>
+    </div>
     <div class="mb-4 flex flex-col gap-3 sm:flex-row">
       <input id="subjectSearch" type="search" autocomplete="off" aria-label="Search this subject" placeholder="Search title, type or year..." class="flex-1 rounded-xl border border-slate-300 bg-white px-4 py-2 outline-none focus:ring-2 focus:ring-indigo-500 dark:border-slate-700 dark:bg-slate-950">
       ${folderButton}
@@ -407,6 +410,23 @@ $('sidebar').addEventListener('click', (e) => {
   if (link.getAttribute('href') === '#/about' && window.location.hash === '#/about') {
     e.preventDefault();
     renderRoute();
+  }
+});
+
+$('view').addEventListener('click', async (e) => {
+  const button = e.target.closest('[data-share]');
+  if (!button) return;
+  const url = window.location.href;
+  const title = `${button.previousElementSibling.textContent} | IIST Study Hub`;
+  try {
+    if (navigator.share) {
+      await navigator.share({ title, url });
+    } else {
+      await navigator.clipboard.writeText(url);
+      button.textContent = '✅ Link copied';
+    }
+  } catch (err) {
+    if (err.name !== 'AbortError') window.prompt('Copy this link:', url);
   }
 });
 

@@ -51,12 +51,6 @@ const RESOURCES = [
   { program: 'PG', branch: 'Aerodynamics and Flight Mechanics', semester: 1, subject: 'Flight Dynamics', title: 'Flight Dynamics Mid-Sem Paper', type: 'Mid-Sem PYQ', year: '2026', driveLink: 'https://drive.google.com/file/d/15GTiUa9YuPokN98g8EwjXdny_rcMiNjN/view?usp=sharing', addedAt: '2026-12-29' },
   { program: 'PG', branch: 'Aerodynamics and Flight Mechanics', semester: 1, subject: 'Compressible Flow', title: 'Compressible Flow Mid-Sem Paper', type: 'Mid-Sem PYQ', year: '2026', driveLink: 'https://drive.google.com/file/d/1Nl5X0cwG03IYRDWinEs4xP5yr4B6QOz-/view?usp=sharing', addedAt: '2026-12-28' },
   { program: 'PG', branch: 'Aerodynamics and Flight Mechanics', semester: 1, subject: 'Compressible Flow', title: 'Compressible Flow End-Sem Paper', type: 'End-Sem PYQ', year: '2026', driveLink: 'https://drive.google.com/file/d/1jR661AIR2DgcCmj1ifzQ5hegZs4Mf6sG/view?usp=sharing', addedAt: '2026-12-28' },
-  { program: 'UG', branch: 'Aerospace', semester: 3, subject: 'Fluid Mechanics', title: 'Fluid Mechanics Unit 1 Notes', type: 'Notes', year: '2024', driveLink: 'sample', addedAt: '2026-12-28' },
-  { program: 'UG', branch: 'Aerospace', semester: 5, subject: 'Orbital Mechanics', title: 'Orbital Mechanics End-Sem Paper', type: 'End-Sem PYQ', year: '2025', driveLink: 'sample', addedAt: '2026-12-27' },
-  { program: 'UG', branch: 'Avionics', semester: 3, subject: 'Signals and Systems', title: 'Signals and Systems Mid-Sem Paper', type: 'Mid-Sem PYQ', year: '2025', driveLink: 'sample', addedAt: '2026-12-26' },
-  { program: 'UG', branch: 'Dual Degree', semester: 1, subject: 'Mathematics I', title: 'Mathematics I Syllabus', type: 'Syllabus', year: '2024', driveLink: 'sample', addedAt: '2026-12-25' },
-  { program: 'PG', branch: 'Control Systems', semester: 1, subject: 'Control Theory', title: 'Control Theory Lecture Notes', type: 'Notes', year: '2023', driveLink: 'sample', addedAt: '2026-12-24' },
-  { program: 'PG', branch: 'Thermal and Propulsion', semester: 2, subject: 'Rocket Propulsion', title: 'Rocket Propulsion End-Sem Paper', type: 'End-Sem PYQ', year: '2024', driveLink: 'sample', addedAt: '2026-12-23' },
   { program: 'UG', branch: 'Common', semester: 8, subject: 'Aerospace', title: 'Gate Syllabus', type: 'Syllabus', year: null, driveLink: 'https://drive.google.com/file/d/1t1Ns5k9tx1ck_HK2TC8xDvasIBuUUYFt/view?usp=drive_link', addedAt: '' }
 ];
 
@@ -98,11 +92,7 @@ const SUBJECTS = {
   },
   pg: {
     aerodynamics: {
-      1: ['Compressible Flow'],
-      2: ['Flight Dynamics'],
-      3: ['Aerodynamics'],
-      4: ['Space Flight Mechanics'],
-      5: ['Maths'],
+      1: ['Compressible Flow', 'Flight Dynamics', 'Aerodynamics', 'Space Flight Mechanics', 'Maths'],
       // 2: [],
       // 3: [],
       // 4: []
